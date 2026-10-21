@@ -1,9 +1,12 @@
-/* Keyboard control binding for the EmulatorJS-powered game players.
+/* Keyboard and gamepad control binding for the EmulatorJS-powered game players.
  * EmulatorJS matches keydown/keyup events by e.keyCode against a fixed
  * keyCode->name table, and resolves EJS_defaultControls "value" strings
  * against that same table (case-insensitive). KEY_CODE_MAP below is a
  * copy of that table so our remap UI stores/display names EmulatorJS
  * will actually recognize.
+ *
+ * For gamepads, EmulatorJS uses "value2" with strings like "gamepad-button-0"
+ * following the Web Gamepad API standard button layout.
  */
 (function (global) {
   var KEY_CODE_MAP = {
@@ -34,21 +37,21 @@
     "escape": "Esc", "backspace": "⌫ Backspace", "tab": "⇥ Tab", "ctrl": "Ctrl"
   };
 
-  // EmulatorJS button indices (standard across cores; unused buttons are
-  // simply never overridden and keep EmulatorJS's own defaults/gamepad map).
+  // Standard Web Gamepad API button indices used by EmulatorJS for value2.
+  // gamepadBtn: the standard gamepad button index (Web Gamepad API)
   var BUTTONS = [
-    { id: "up", index: 4, label: "D-Pad Up", consoles: ["nes", "snes"], defaultKey: "up arrow" },
-    { id: "down", index: 5, label: "D-Pad Down", consoles: ["nes", "snes"], defaultKey: "down arrow" },
-    { id: "left", index: 6, label: "D-Pad Left", consoles: ["nes", "snes"], defaultKey: "left arrow" },
-    { id: "right", index: 7, label: "D-Pad Right", consoles: ["nes", "snes"], defaultKey: "right arrow" },
-    { id: "a", index: 8, label: "A Button", consoles: ["nes", "snes"], defaultKey: "z" },
-    { id: "b", index: 0, label: "B Button", consoles: ["nes", "snes"], defaultKey: "x" },
-    { id: "x", index: 9, label: "X Button", consoles: ["snes"], defaultKey: "a" },
-    { id: "y", index: 1, label: "Y Button", consoles: ["snes"], defaultKey: "s" },
-    { id: "l", index: 10, label: "L Shoulder", consoles: ["snes"], defaultKey: "q" },
-    { id: "r", index: 11, label: "R Shoulder", consoles: ["snes"], defaultKey: "e" },
-    { id: "start", index: 3, label: "Start", consoles: ["nes", "snes"], defaultKey: "enter" },
-    { id: "select", index: 2, label: "Select", consoles: ["nes", "snes"], defaultKey: "v" }
+    { id: "up",     index: 4,  label: "D-Pad Up",    consoles: ["nes", "snes"], defaultKey: "up arrow",    gamepadBtn: 12 },
+    { id: "down",   index: 5,  label: "D-Pad Down",  consoles: ["nes", "snes"], defaultKey: "down arrow",  gamepadBtn: 13 },
+    { id: "left",   index: 6,  label: "D-Pad Left",  consoles: ["nes", "snes"], defaultKey: "left arrow",  gamepadBtn: 14 },
+    { id: "right",  index: 7,  label: "D-Pad Right", consoles: ["nes", "snes"], defaultKey: "right arrow", gamepadBtn: 15 },
+    { id: "a",      index: 8,  label: "A Button",    consoles: ["nes", "snes"], defaultKey: "z",           gamepadBtn: 0  },
+    { id: "b",      index: 0,  label: "B Button",    consoles: ["nes", "snes"], defaultKey: "x",           gamepadBtn: 1  },
+    { id: "x",      index: 9,  label: "X Button",    consoles: ["snes"],        defaultKey: "a",           gamepadBtn: 2  },
+    { id: "y",      index: 1,  label: "Y Button",    consoles: ["snes"],        defaultKey: "s",           gamepadBtn: 3  },
+    { id: "l",      index: 10, label: "L Shoulder",  consoles: ["snes"],        defaultKey: "q",           gamepadBtn: 4  },
+    { id: "r",      index: 11, label: "R Shoulder",  consoles: ["snes"],        defaultKey: "e",           gamepadBtn: 5  },
+    { id: "start",  index: 3,  label: "Start",       consoles: ["nes", "snes"], defaultKey: "enter",       gamepadBtn: 9  },
+    { id: "select", index: 2,  label: "Select",      consoles: ["nes", "snes"], defaultKey: "v",           gamepadBtn: 8  }
   ];
 
   function storageKey(consoleType) { return "retroKeyBinds_" + consoleType; }
@@ -88,16 +91,67 @@
   }
 
   // Builds the object to assign to window.EJS_defaultControls before
-  // launching a game. Only sets the keyboard "value" for each button we
-  // manage; EmulatorJS keeps its own gamepad ("value2") defaults since we
-  // never touch that key.
+  // launching a game. Sets both keyboard "value" and gamepad "value2"
+  // for each button we manage.
   function buildDefaultControls(consoleType) {
     var binds = loadKeyBinds(consoleType);
     var player0 = {};
     buttonsFor(consoleType).forEach(function (b) {
-      if (binds[b.id]) player0[b.index] = { value: binds[b.id] };
+      var entry = {};
+      if (binds[b.id]) entry.value = binds[b.id];
+      // Add default gamepad button binding
+      if (b.gamepadBtn !== undefined) entry.value2 = "gamepad-button-" + b.gamepadBtn;
+      if (entry.value || entry.value2) player0[b.index] = entry;
     });
     return { 0: player0 };
+  }
+
+  // Returns info about connected gamepads
+  function getGamepadStatus() {
+    if (!navigator.getGamepads) return { supported: false, connected: 0, names: [] };
+    var gamepads = Array.from(navigator.getGamepads()).filter(Boolean);
+    return {
+      supported: true,
+      connected: gamepads.length,
+      names: gamepads.map(function(g) { return g.id; })
+    };
+  }
+
+  // Renders the gamepad status section into `container`.
+  // Returns a cleanup function that stops any polling.
+  function renderGamepadUI(container) {
+    container.innerHTML = "";
+
+    function update() {
+      var status = getGamepadStatus();
+      if (!status.supported) {
+        container.innerHTML = '<p style="color:#888;font-size:.85em">Gamepad API not supported in this browser.</p>';
+        return;
+      }
+      if (status.connected === 0) {
+        container.innerHTML = '<div class="setting-row"><label>Gamepad Status<span class="setting-desc">No controller detected. Connect a USB or Bluetooth controller and press any button.</span></label><span style="color:#f0a500;font-size:.85em">⚠ Not connected</span></div>';
+      } else {
+        var html = '<div class="setting-row"><label>Gamepad Status<span class="setting-desc">' + status.connected + ' controller(s) ready</span></label><span style="color:#4ecca3;font-size:.85em">✔ Connected</span></div>';
+        status.names.forEach(function(name, i) {
+          html += '<div class="setting-row"><label style="font-size:.8em;color:#aaa">Controller ' + (i+1) + '<span class="setting-desc">' + name + '</span></label></div>';
+        });
+        html += '<p style="color:#888;font-size:.78em;margin-top:6px">Standard layout: Left stick / D-Pad = movement, A/B/X/Y = buttons, Start/Select = Start/Select, Shoulder buttons (L/R).</p>';
+        container.innerHTML = html;
+      }
+    }
+
+    update();
+
+    // Poll for gamepad connect/disconnect events
+    var interval = setInterval(update, 1000);
+    window.addEventListener("gamepadconnected", update);
+    window.addEventListener("gamepaddisconnected", update);
+
+    return function cleanup() {
+      clearInterval(interval);
+      window.removeEventListener("gamepadconnected", update);
+      window.removeEventListener("gamepaddisconnected", update);
+    };
   }
 
   // Renders remap rows into `container` (a DOM element) for the given
@@ -170,6 +224,8 @@
     saveKeyBind: saveKeyBind,
     resetKeyBinds: resetKeyBinds,
     buildDefaultControls: buildDefaultControls,
+    getGamepadStatus: getGamepadStatus,
+    renderGamepadUI: renderGamepadUI,
     renderKeyBindUI: renderKeyBindUI,
     displayName: displayName
   };

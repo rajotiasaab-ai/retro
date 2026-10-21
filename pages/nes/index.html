@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>NES Game Player</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -112,6 +112,7 @@ footer .heart{color:#e94560;font-size:1.1em}
 <div class="player-toolbar" id="player-toolbar">
 <button class="toolbar-btn" id="fullscreen-btn" onclick="toggleFullscreen()">&#x26F6; Fullscreen</button>
 <button class="toolbar-btn" id="close-btn" onclick="closePlayer()">&#10005; Close</button>
+<span id="gamepad-indicator" style="color:#888;font-size:.85em;padding:0 8px;align-self:center" title="Gamepad status">🎮 No controller</span>
 </div>
 <div id="game" style="width:100%;height:100%"></div>
 </div>
@@ -133,6 +134,8 @@ footer .heart{color:#e94560;font-size:1.1em}
 <div id="keybind-list"></div>
 <div style="margin-top:10px"><button class="btn btn-small btn-secondary" onclick="resetKeyBindings()">Reset to Defaults</button></div>
 <p style="color:#888;font-size:.78em;margin-top:10px">Note: if you've already remapped a specific game from the ⚙ icon inside the emulator, that per-game remap takes priority over these defaults for that game.</p>
+<h3>&#127918; Gamepad / Controller</h3>
+<div id="gamepad-status-ui"></div>
 <h3>&#128268; Offline Play</h3>
 <div class="setting-row">
 <label>Service Worker Status<span class="setting-desc" id="sw-status">Checking...</span></label>
@@ -146,16 +149,17 @@ footer .heart{color:#e94560;font-size:1.1em}
 <script src="/keybinds.js"></script>
 <script>
 var CORE='nes', ROMS_PATH='/roms/', ROM_EXT='.nes', SETTINGS_KEY='nesPlayerSettings';
-var DEFAULT_SETTINGS={autoFullscreen:false,forceLandscape:true};
+var DEFAULT_SETTINGS={autoFullscreen:false,forceLandscape:false};
 function loadSettings(){try{return Object.assign({},DEFAULT_SETTINGS,JSON.parse(localStorage.getItem(SETTINGS_KEY)))}catch(e){return Object.assign({},DEFAULT_SETTINGS)}}
 function saveSetting(k,v){var s=loadSettings();s[k]=v;localStorage.setItem(SETTINGS_KEY,JSON.stringify(s))}
 function applySettingsToUI(){var s=loadSettings();document.getElementById('setting-auto-fullscreen').checked=s.autoFullscreen;document.getElementById('setting-force-landscape').checked=s.forceLandscape}
 
-var stopKeyBindUI=null;
+var stopKeyBindUI=null,stopGamepadUI=null;
 function resetKeyBindings(){RetroKeybinds.resetKeyBinds(CORE);renderKeyBindings()}
 function renderKeyBindings(){if(stopKeyBindUI)stopKeyBindUI();stopKeyBindUI=RetroKeybinds.renderKeyBindUI(document.getElementById('keybind-list'),CORE)}
-function openSettings(){applySettingsToUI();renderKeyBindings();updateCachedCount();document.getElementById('settings-modal').classList.add('active')}
-function closeSettings(){document.getElementById('settings-modal').classList.remove('active');if(stopKeyBindUI){stopKeyBindUI();stopKeyBindUI=null}}
+function renderGamepadUI(){if(stopGamepadUI)stopGamepadUI();stopGamepadUI=RetroKeybinds.renderGamepadUI(document.getElementById('gamepad-status-ui'))}
+function openSettings(){applySettingsToUI();renderKeyBindings();renderGamepadUI();updateCachedCount();document.getElementById('settings-modal').classList.add('active')}
+function closeSettings(){document.getElementById('settings-modal').classList.remove('active');if(stopKeyBindUI){stopKeyBindUI();stopKeyBindUI=null}if(stopGamepadUI){stopGamepadUI();stopGamepadUI=null}}
 document.getElementById('settings-modal').addEventListener('click',function(e){if(e.target===this)closeSettings()});
 
 function toggleFullscreen(){var c=document.getElementById('player-container');if(!document.fullscreenElement&&!document.webkitFullscreenElement){var req=c.requestFullscreen||c.webkitRequestFullscreen;if(req)req.call(c).then(function(){var s=loadSettings();if(s.forceLandscape&&screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(function(){})}).catch(function(){})}else{var ex=document.exitFullscreen||document.webkitExitFullscreen;if(ex)ex.call(document);if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}}
@@ -214,6 +218,10 @@ delete window.EJS_player;delete window.EJS_gameUrl;delete window.EJS_core;delete
 clearTimeout(toolbarTimer);location.reload();
 }
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.getElementById('player-container').style.display==='block')closePlayer()});
+function updateGamepadIndicator(){var s=RetroKeybinds.getGamepadStatus();var el=document.getElementById('gamepad-indicator');if(!el)return;if(s.connected>0){el.textContent='🎮 Controller Connected';el.style.color='#4ecca3'}else{el.textContent='🎮 No controller';el.style.color='#888'}}
+window.addEventListener('gamepadconnected',updateGamepadIndicator);
+window.addEventListener('gamepaddisconnected',updateGamepadIndicator);
+setInterval(updateGamepadIndicator,2000);
 loadGameList();
 </script>
 </body>
